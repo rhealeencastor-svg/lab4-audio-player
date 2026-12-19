@@ -45,8 +45,8 @@ static const char *names[TRACKS]={"Dog","Donkey","Goose","Sheep"};
 #ifdef LAB4_OLED
 #include "oled.inc"
 #else
-enum { W=320,H=240,ROWS=16 };
-static DMA_ATTR uint8_t strip[W*ROWS*2];
+#include "lcd_ui.h"
+static DMA_ATTR uint8_t strip[STRIP_BYTES];
 static SemaphoreHandle_t transferred;
 
 static bool transfer_done(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_data_t *ev, void *ctx) {
@@ -99,32 +99,17 @@ static void display_task(void *arg) {
 #else
     vTaskDelay(pdMS_TO_TICKS(2500));
 #endif
-    Player p;
-    while (xQueueReceive(updates,&p,portMAX_DELAY)) {
-        int page=4*p.track+2*p.mixer+p.playing;
-        const uint8_t *image=screens+page*W*H*2;
-        for (int y=0;y<H;y+=ROWS) {
-            memcpy(strip,image+y*W*2,sizeof strip);
-            // Overlay volume segments and mute indicator on the selected page.
-            for (int row=y;row<y+ROWS && row<32;row++) {
-                if (row<20) continue;
-                for (int x=60;x<260;x++) {
-                    if ((x-60)%20>=17) continue;
-                    int i=((row-y)*W+x)*2;
-                    uint16_t color=p.muted?0x4208:(x-60)/20<p.volume?
-                        (p.mixer?0xfa69:0x3519):0x3187;
-                    strip[i]=color>>8;
-                    strip[i+1]=color;
-                }
-            }
-            if (p.muted && y==16) {
-                for(int x=0;x<12;x++) for(int j=0;j<2;j++) {
-                    int i=((4+x)*W+33+(j?11-x:x))*2;
-                    strip[i]=0xff; strip[i+1]=0xff;
-                }
-            }
-            send_strip(panel,y);
+    Player p, last = {0};
+    bool first = true;
+    while (xQueueReceive(updates, &p, portMAX_DELAY)) {
+        const uint8_t *image = screens + lcd_page(&p) * W * H * 2;
+        for (int y = 0; y < H; y += ROWS) {
+            if (!lcd_changed(first ? NULL : &last, &p, y)) continue;
+            lcd_draw_strip(strip, image, y, &p);
+            send_strip(panel, y);
         }
+        first = false;
+        last = p;
         ESP_LOGI("LCD","SPI frame sent: %s",names[p.track]);
     }
 }

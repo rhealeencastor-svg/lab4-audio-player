@@ -37,6 +37,15 @@ static void display_task(void *arg) {
             if ((j<p.volume && !p.muted) || x==0 || x==4 || y==36 || y==42)
                 frame[(y/8)*128+51+7*j+x]|=1u<<(y%8);
         }
+        if (p.pressed) {
+            // Invert the selected control on monochrome displays.
+            int first = p.pressed == KEY_LEFT ? 12 : p.pressed == KEY_CENTER ? 33 : 95;
+            int end = p.pressed == KEY_LEFT ? 33 : p.pressed == KEY_CENTER ? 95 : 116;
+            for (int x = first; x < end; ++x) {
+                frame[6*W+x] ^= 0xfc;
+                frame[7*W+x] ^= 0x7f;
+            }
+        }
         for(int i=0;i<8;i++){
 #ifdef LAB4_SH1106
             const uint8_t col=2;
