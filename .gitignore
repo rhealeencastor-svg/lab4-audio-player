@@ -1,0 +1,33 @@
+# PlatformIO, VS Code and host tools
+.pio/
+build/
+.vscode/
+__pycache__/
+.DS_Store
+.venv/
+.env
+.env.*
+secrets.h
+sdkconfig
+sdkconfig.*
+!sdkconfig.defaults
+!sdkconfig.wroom.defaults
+
+# Assets used by the standard player
+!src/screens.bin
+!src/oled.bin
+!media/*.mp3
+
+# Local sound effects and older wiring experiments
+platformio.*.local.ini
+media/lcd/
+src/lcd_test.bin
+lcd-test-preview.png
+tools/lcd_test.py
+earphone-wiring.png
+
+# Helix desktop examples and unused assembly ports
+components/esp-libhelix-mp3/libhelix-mp3/testwrap/
+components/esp-libhelix-mp3/libhelix-mp3/real/projects/
+components/esp-libhelix-mp3/libhelix-mp3/real/arm/
+components/esp-libhelix-mp3/libhelix-mp3/Umakefil
