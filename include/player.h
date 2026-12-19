@@ -2,45 +2,80 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-enum { TRACKS=4, RATE=44100, BLOCK=384 };
+enum { TRACKS = 4, RATE = 44100, BLOCK = 384 };
+enum { KEY_LEFT = 1, KEY_CENTER = 2, KEY_RIGHT = 4 };
+enum { DEBOUNCE_MS = 20, DOUBLE_CLICK_MS = 300 };
+
 typedef struct {
     int track, volume, position;
     bool playing, muted, mixer;
+    unsigned pressed;
 } Player;
-typedef struct { bool stable, sample; int64_t changed; } Key;
-typedef struct { Key keys[3]; int64_t deadline; } Controls;
 
+typedef struct {
+    unsigned sample;
+    int64_t changed, deadline;
+    bool blocked, second;
+} Controls;
+
+static inline void step_player(Player *p, int delta) {
+    if (p->mixer) {
+        const int v = p->volume + delta;
+        p->volume = v < 0 ? 0 : v > 10 ? 10 : v;
+    } else {
+        p->track = (p->track + delta + TRACKS) % TRACKS;
+        p->position = 0;
+        p->playing = false;
+    }
+}
+
+// Each bit represents one button held low. All times here are milliseconds.
 static inline bool poll_keys(Controls *c, Player *p, unsigned mask, int64_t now) {
-    bool redraw=false;
-    if (c->deadline && now >= c->deadline) {
-        c->deadline=0;
-        if (p->mixer) p->muted=!p->muted;
-        else p->playing=!p->playing;
-        redraw=true;
+    if (mask != c->sample) {
+        c->sample = mask;
+        c->changed = now;
     }
-    for (int i=0; i<3; ++i) {
-        Key *k=&c->keys[i];
-        bool down=(mask>>i)&1;
-        if (down!=k->sample) { k->sample=down; k->changed=now; }
-        if (down==k->stable || now-k->changed<20) continue;
-        k->stable=down;
-        if (!down) continue;
-        if (i==1) {
-            if (!c->deadline) { c->deadline=now+300; continue; }
-            c->deadline=0;
-            p->mixer=!p->mixer;
-        } else {
-            int delta=i-1;
-            if (p->mixer) {
-                int v=p->volume+delta;
-                p->volume=v<0?0:v>10?10:v;
-            } else {
-                p->track=(p->track+delta+TRACKS)%TRACKS;
-                p->position=0;
-                p->playing=false;
-            }
-        }
-        redraw=true;
+
+    // A second press just before the deadline must finish debouncing first.
+    bool redraw = false;
+    if (c->deadline && now >= c->deadline && (!mask || c->changed >= c->deadline)) {
+        c->deadline = 0;
+        if (p->mixer) p->muted = !p->muted;
+        else p->playing = !p->playing;
+        redraw = true;
     }
-    return redraw;
+    if (now - c->changed < DEBOUNCE_MS) return redraw;
+    if (c->blocked) {
+        if (!mask) c->blocked = false;
+        return redraw;
+    }
+    if (mask == p->pressed) return redraw;
+
+    const unsigned previous = p->pressed;
+    if ((mask & (mask - 1u)) || (mask && previous)) {
+        // Overlapping presses are ambiguous. Wait for all buttons to release.
+        c->blocked = true;
+        c->deadline = 0;
+        c->second = false;
+        p->pressed = 0;
+        return true;
+    }
+
+    p->pressed = mask;
+    if (mask) {
+        // A side button cancels a pending click from the previous track.
+        c->second = mask == KEY_CENTER && c->deadline != 0;
+        c->deadline = 0;
+        return true;
+    }
+
+    // Highlight on press, perform the action once on release.
+    if (previous == KEY_CENTER) {
+        if (c->second) p->mixer = !p->mixer;
+        else c->deadline = now + DOUBLE_CLICK_MS;
+        c->second = false;
+    } else {
+        step_player(p, previous == KEY_LEFT ? -1 : 1);
+    }
+    return true;
 }
